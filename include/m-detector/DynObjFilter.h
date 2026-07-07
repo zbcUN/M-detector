@@ -4,19 +4,20 @@
 #include <omp.h>
 #include <mutex>
 #include <math.h>
-#include <ros/ros.h>
+#include <boost/shared_ptr.hpp>
+#include <rclcpp/rclcpp.hpp>
 // #include <so3_math.h>
 #include <Eigen/Core>
 #include <types.h>
 #include <pcl/io/pcd_io.h>
 #include <pcl/io/ply_io.h>
-#include <nav_msgs/Path.h>
+#include <nav_msgs/msg/path.hpp>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
-#include <nav_msgs/Odometry.h>
-#include <sensor_msgs/CompressedImage.h>
+#include <nav_msgs/msg/odometry.hpp>
+#include <sensor_msgs/msg/compressed_image.hpp>
 #include <pcl/filters/voxel_grid.h>
-#include <sensor_msgs/PointCloud2.h>
+#include <sensor_msgs/msg/point_cloud2.hpp>
 #include <pcl_conversions/pcl_conversions.h>
 #include <Eigen/LU>
 #include <m-detector/DynObjCluster.h>
@@ -35,6 +36,16 @@
 using namespace std;
 using namespace Eigen;
 using namespace cv;
+
+namespace nav_msgs {
+using Path = nav_msgs::msg::Path;
+using Odometry = nav_msgs::msg::Odometry;
+}  // namespace nav_msgs
+
+namespace sensor_msgs {
+using CompressedImage = sensor_msgs::msg::CompressedImage;
+using PointCloud2 = sensor_msgs::msg::PointCloud2;
+}  // namespace sensor_msgs
 
 /*** For dynamic object filtering ***/
 #define PI_MATH (3.141593f)
@@ -423,7 +434,7 @@ public:
     bool dyn_filter_en = true;
     mutex mtx_case2, mtx_case3; 
     std::vector<int> pos_offset;
-    ros::Publisher demo_pcl_display;
+    rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr demo_pcl_display;
     string time_file;
     ofstream time_out;
 
@@ -437,9 +448,13 @@ public:
     {};
     ~DynObjFilter(){};
 
-    void init(ros::NodeHandle& nh);
+    void init(rclcpp::Node& node);
     void filter(PointCloudXYZI::Ptr feats_undistort, const M3D & rot_end, const V3D & pos_end, const double & scan_end_time);
-    void publish_dyn(const ros::Publisher & pub_point_out, const ros::Publisher & pub_frame_out, const ros::Publisher & pub_steady_points, const double & scan_end_time);
+    void publish_dyn(
+        const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr & pub_point_out,
+        const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr & pub_frame_out,
+        const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr & pub_steady_points,
+        const double & scan_end_time);
     void set_path(string file_path, string file_path_origin);
 
     void  Points2Buffer(vector<point_soph*> &points, std::vector<int> &index_vector);

@@ -1,6 +1,7 @@
 #include <iostream>
 #include <vector>
 #include <random>
+#include <algorithm>
 #include <m-detector/DynObjFilter.h>
 // #include <algorithm>
 // #include <chrono>
@@ -8,9 +9,71 @@
 
 #define PI_MATH  (3.14159f)
 
+namespace {
 
-void  DynObjFilter::init(ros::NodeHandle& nh)
+std::string toRos2ParamName(const std::string &ros1_param)
 {
+    std::string param = ros1_param;
+    std::replace(param.begin(), param.end(), '/', '.');
+    while (!param.empty() && param.front() == '.') {
+        param.erase(param.begin());
+    }
+    return param;
+}
+
+class Ros2ParamAdapter {
+public:
+    explicit Ros2ParamAdapter(rclcpp::Node &node)
+        : node_(node)
+    {
+    }
+
+    template <typename T>
+    void param(const std::string &name, T &value, const T &default_value)
+    {
+        const std::string ros2_name = toRos2ParamName(name);
+        if (!node_.has_parameter(ros2_name)) {
+            node_.declare_parameter<T>(ros2_name, default_value);
+        }
+        if (!node_.get_parameter(ros2_name, value)) {
+            value = default_value;
+        }
+    }
+
+    void param(const std::string &name, float &value, const float &default_value)
+    {
+        const std::string ros2_name = toRos2ParamName(name);
+        const double default_double = static_cast<double>(default_value);
+        if (!node_.has_parameter(ros2_name)) {
+            node_.declare_parameter<double>(ros2_name, default_double);
+        }
+        double loaded_double = default_double;
+        if (!node_.get_parameter(ros2_name, loaded_double)) {
+            loaded_double = default_double;
+        }
+        value = static_cast<float>(loaded_double);
+    }
+
+private:
+    rclcpp::Node &node_;
+};
+
+inline builtin_interfaces::msg::Time toBuiltinTime(const double seconds)
+{
+    builtin_interfaces::msg::Time stamp;
+    const int32_t sec = static_cast<int32_t>(std::floor(seconds));
+    const double fractional = seconds - static_cast<double>(sec);
+    stamp.sec = sec;
+    stamp.nanosec = static_cast<uint32_t>(fractional * 1e9);
+    return stamp;
+}
+
+} // namespace
+
+
+void  DynObjFilter::init(rclcpp::Node& node)
+{
+    Ros2ParamAdapter nh(node);
     nh.param<double>("dyn_obj/buffer_delay", buffer_delay, 0.1);
     nh.param<int>("dyn_obj/buffer_size", buffer_size, 300000);
     nh.param<int>("dyn_obj/points_num_perframe", points_num_perframe, 150000);
@@ -343,7 +406,7 @@ void  DynObjFilter::filter(PointCloudXYZI::Ptr feats_undistort, const M3D & rot_
 	int num_1 = 0, num_2 = 0, num_3 = 0, num_inval = 0, num_neag = 0; 
     double clus_before = omp_get_wtime(); //rec computation time
     std_msgs::Header header_clus;
-    header_clus.stamp = ros::Time().fromSec(scan_end_time);
+    header_clus.stamp = toBuiltinTime(scan_end_time);
     header_clus.frame_id = frame_id;
     if (cluster_coupled || cluster_future)
     {
@@ -1818,7 +1881,11 @@ bool  DynObjFilter::Case3DepthConsistencyCheck(const point_soph & p, const Depth
     }
 }
 
-void DynObjFilter::publish_dyn(const ros::Publisher & pub_point_out, const ros::Publisher & pub_frame_out, const ros::Publisher & pub_steady_points, const double & scan_end_time)
+void DynObjFilter::publish_dyn(
+    const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr & pub_point_out,
+    const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr & pub_frame_out,
+    const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr & pub_steady_points,
+    const double & scan_end_time)
 {
     if(cluster_coupled) // pubLaserCloudEffect pub_pcl_dyn_extend  pubLaserCloudEffect_depth
     {    
@@ -1834,16 +1901,16 @@ void DynObjFilter::publish_dyn(const ros::Publisher & pub_point_out, const ros::
     case3_num = 0;
     sensor_msgs::PointCloud2 laserCloudFullRes3;
     pcl::toROSMsg(*laserCloudDynObj_world, laserCloudFullRes3);
-    laserCloudFullRes3.header.stamp = ros::Time().fromSec(scan_end_time);
+    laserCloudFullRes3.header.stamp = toBuiltinTime(scan_end_time);
     laserCloudFullRes3.header.frame_id = frame_id;
-    pub_point_out.publish(laserCloudFullRes3);
+    pub_point_out->publish(laserCloudFullRes3);
     if(cluster_coupled || cluster_future)
     {
         sensor_msgs::PointCloud2 laserCloudFullRes4;
         pcl::toROSMsg(*laserCloudDynObj_clus, laserCloudFullRes4);
-        laserCloudFullRes4.header.stamp = ros::Time().fromSec(scan_end_time);
+        laserCloudFullRes4.header.stamp = toBuiltinTime(scan_end_time);
         laserCloudFullRes4.header.frame_id = frame_id;
-        pub_frame_out.publish(laserCloudFullRes4);
+        pub_frame_out->publish(laserCloudFullRes4);
     }
     sensor_msgs::PointCloud2 laserCloudFullRes2;
     PointCloudXYZI::Ptr laserCloudSteadObj_pub(new PointCloudXYZI);
@@ -1897,9 +1964,9 @@ void DynObjFilter::publish_dyn(const ros::Publisher & pub_point_out, const ros::
         }
         pcl::toROSMsg(*laserCloudSteadObj_pub, laserCloudFullRes2);
     }
-    laserCloudFullRes2.header.stamp = ros::Time().fromSec(scan_end_time);
+    laserCloudFullRes2.header.stamp = toBuiltinTime(scan_end_time);
     laserCloudFullRes2.header.frame_id = frame_id;
-    pub_steady_points.publish(laserCloudFullRes2);
+    pub_steady_points->publish(laserCloudFullRes2);
 }
 
 void DynObjFilter::set_path(string file_path, string file_path_origin)
@@ -1908,4 +1975,3 @@ void DynObjFilter::set_path(string file_path, string file_path_origin)
     out_file = file_path;
     out_file_origin = file_path_origin;
 }
-

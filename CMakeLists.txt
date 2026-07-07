@@ -63,6 +63,8 @@ include_directories(
 
 add_executable(dynfilter_ros2
   src/dynfilter_with_odom_ros2.cpp
+  src/DynObjFilter.cpp
+  src/DynObjCluster.cpp
 )
 
 ament_target_dependencies(dynfilter_ros2

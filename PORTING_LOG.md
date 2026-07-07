@@ -90,3 +90,31 @@
     - `Summary: 1 package finished`
 - Result:
   - Minimal ROS2 executable now builds on this machine from repository state.
+
+## Step 6 - Bring the first real main-chain algorithm sources into the ROS2 build
+- Goal: move beyond the bootstrap stub and verify that the ROS2 target can compile the real main-chain algorithm sources.
+- Scope chosen:
+  - Keep the ROS2 entrypoint in `src/dynfilter_with_odom_ros2.cpp`.
+  - Add the original core algorithm sources to the target build:
+    - `src/DynObjFilter.cpp`
+    - `src/DynObjCluster.cpp`
+  - Port only the ROS API surface necessary for compilation in these files/headers.
+- Changes made:
+  - Updated the ROS2 entrypoint so it now instantiates and calls `DynObjFilter`, instead of only republishing input point clouds.
+  - Patched ROS1 API usage in the core headers/sources so they compile against ROS2 publisher/node types.
+  - Left algorithm logic intact as much as possible; this step focused on compile-ability of the main chain, not behavior parity yet.
+- Verification command:
+  - `source /opt/ros/jazzy/setup.bash && cd /home/liuda/ros2_ws && colcon build --packages-select m_detector --event-handlers console_direct+ --cmake-clean-cache`
+- Verification result:
+  - Build succeeded with the real algorithm objects included.
+  - Key proof lines:
+    - `[ 50%] Building CXX object CMakeFiles/dynfilter_ros2.dir/src/DynObjCluster.cpp.o`
+    - `[ 75%] Building CXX object CMakeFiles/dynfilter_ros2.dir/src/DynObjFilter.cpp.o`
+    - `[100%] Linking CXX executable dynfilter_ros2`
+    - `[100%] Built target dynfilter_ros2`
+    - `Finished <<< m_detector`
+- Remaining issues after this step:
+  - Build has warnings that should be cleaned later.
+  - Runtime behavior is not yet fully validated with live ROS2 topics.
+  - Other executables (`display_prediction`, `cal_recall`, Livox custom message path) remain unported.
+
