@@ -22,3 +22,71 @@
   2. Introduce a minimal compilable target if full port is too large in one step.
   3. Port functionality incrementally with verification after each step.
   4. Commit each verified step with explicit commit message.
+
+## Step 2 - Bootstrap ROS2 build system
+- Goal: make the repository buildable as a ROS2 Jazzy package on this machine, even before the full algorithm port is finished.
+- Changes made:
+  - Replaced upstream ROS1 `catkin` `CMakeLists.txt` with a ROS2 `ament_cmake` version.
+  - Replaced upstream ROS1 `package.xml` with ROS2 package metadata.
+  - Added a minimal ROS2 entrypoint: `src/dynfilter_with_odom_ros2.cpp`.
+- Why this step:
+  - The original ROS1 package cannot even configure on this machine.
+  - A minimal ROS2 node provides a verifiable foothold before porting the large ROS1 algorithm code.
+- Verification to perform:
+  - Run `colcon build` in a ROS2 workspace with this package.
+  - Confirm binary `dynfilter_ros2` is generated.
+- Current limitation after this step:
+  - This is a bootstrap executable only.
+  - The full `DynObjFilter` / `DynObjCluster` ROS1 algorithm has not yet been ported.
+
+## Step 3 - Fix CMake Python variable family mismatch
+- Goal: resolve the CMake mismatch where `find_package(PythonLibs)` was paired with `${Python3_INCLUDE_DIRS}` / `${Python3_LIBRARIES}`.
+- Changes made:
+  - In `CMakeLists.txt`, replaced:
+    - `find_package(PythonLibs REQUIRED)`
+  - With:
+    - `find_package(Python3 REQUIRED COMPONENTS Development)`
+- Verification command:
+  - `source /opt/ros/jazzy/setup.bash && colcon build --packages-select m_detector --event-handlers console_direct+`
+- Verification result:
+  - Configure progressed through ROS2 + PCL discovery.
+  - Failed at Python3 development detection:
+    - `Could NOT find Python3 (missing: Development Development.Module Development.Embed)`
+- Conclusion:
+  - Variable-family mismatch was corrected, but Python dependency remained a blocker for the minimal ROS2 bootstrap target.
+
+## Step 4 - Remove unnecessary Python dev linkage from minimal ROS2 executable
+- Goal: unblock minimal bootstrap build by removing Python development requirements not used by `src/dynfilter_with_odom_ros2.cpp`.
+- Changes made in `CMakeLists.txt`:
+  - Removed `find_package(Python3 REQUIRED COMPONENTS Development)`.
+  - Removed `${Python3_INCLUDE_DIRS}` from include directories.
+  - Removed `${Python3_LIBRARIES}` from target link libraries.
+- Verification command:
+  - `source /opt/ros/jazzy/setup.bash && colcon build --packages-select m_detector --event-handlers console_direct+`
+- Verification result:
+  - CMake advanced further but failed in ament package parsing due interpreter selection:
+    - `execute_process(/home/liuda/.local/bin/python3.11 ... package_xml_2_cmake.py ...)`
+    - `ModuleNotFoundError: No module named 'catkin_pkg'`
+- Conclusion:
+  - Python include/lib mismatch no longer blocked configure.
+  - Next smallest blocker was Python interpreter selection for ament tooling.
+
+## Step 5 - Pin ament Python interpreter to system Python3 and achieve first successful ROS2 build
+- Goal: ensure ament uses a Python interpreter on this machine that has `catkin_pkg`.
+- Changes made in `CMakeLists.txt`:
+  - Added before ROS2 `find_package(...)` calls:
+    - `if(UNIX AND EXISTS "/usr/bin/python3" AND NOT DEFINED Python3_EXECUTABLE)`
+    - `set(Python3_EXECUTABLE "/usr/bin/python3" CACHE FILEPATH "Python3 interpreter used by ament/cmake helpers")`
+    - `endif()`
+- Intermediate verification (hypothesis check):
+  - `source /opt/ros/jazzy/setup.bash && colcon build --packages-select m_detector --event-handlers console_direct+ --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3`
+  - Result: successful configure/build/install, proving interpreter selection was the blocker.
+- Final verification (persistent repo change only):
+  - `source /opt/ros/jazzy/setup.bash && colcon build --packages-select m_detector --event-handlers console_direct+ --cmake-clean-cache`
+  - Key proof lines:
+    - `-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter`
+    - `[100%] Built target dynfilter_ros2`
+    - `Finished <<< m_detector`
+    - `Summary: 1 package finished`
+- Result:
+  - Minimal ROS2 executable now builds on this machine from repository state.
