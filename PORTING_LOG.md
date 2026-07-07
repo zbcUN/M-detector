@@ -118,3 +118,35 @@
   - Runtime behavior is not yet fully validated with live ROS2 topics.
   - Other executables (`display_prediction`, `cal_recall`, Livox custom message path) remain unported.
 
+## Step 7 - Verify runtime success of the main chain with synthetic ROS2 inputs (Scheme A)
+- Goal: prove that the ROS2 port does not only compile, but can also run the main processing chain and publish outputs.
+- Method:
+  - Reused the ROS2 entrypoint `dynfilter_ros2`.
+  - Used a synthetic ROS2 test publisher to feed:
+    - `sensor_msgs/msg/PointCloud2` on `/cloud_registered_body`
+    - `nav_msgs/msg/Odometry` on `/aft_mapped_to_init`
+  - Observed both runtime logs and actual ROS2 graph visibility.
+- Investigation outcome:
+  - `dynfilter_ros2` processed data continuously and printed repeated dynamic-object results.
+  - At first, topics appeared invisible because the verification shell was not in the same ROS domain as the spawned test processes.
+  - Root cause confirmed by checking the real child-process environment: the ROS2 test processes were running with `ROS_DOMAIN_ID=3`.
+- Final verification in matching domain:
+  - With `export ROS_DOMAIN_ID=3`, the following became visible:
+    - Nodes:
+      - `/dynfilter_odom_ros2`
+      - `/m_detector_test_data_pub`
+    - Topics:
+      - `/cloud_registered_body`
+      - `/aft_mapped_to_init`
+      - `/m_detector/frame_out`
+      - `/m_detector/point_out`
+      - `/m_detector/std_points`
+  - `ros2 topic info /m_detector/point_out` reported:
+    - `Type: sensor_msgs/msg/PointCloud2`
+    - `Publisher count: 1`
+  - `ros2 topic echo /m_detector/point_out --once` successfully returned a real `sensor_msgs/msg/PointCloud2` message.
+- Conclusion:
+  - Scheme A runtime verification is successful.
+  - The main ROS2 ported processing chain can start, consume synthetic inputs, run the algorithm loop, and publish output topics.
+  - The earlier invisibility issue was a ROS domain mismatch during observation, not a failure of the ported node itself.
+
