@@ -120,11 +120,17 @@
 
 ## Step 7 - Verify runtime success of the main chain with synthetic ROS2 inputs (Scheme A)
 - Goal: prove that the ROS2 port does not only compile, but can also run the main processing chain and publish outputs.
+- Code added/changed:
+  - Added `test_data_pub.py` as a synthetic ROS2 publisher for:
+    - `/cloud_registered_body` (`sensor_msgs/msg/PointCloud2`)
+    - `/aft_mapped_to_init` (`nav_msgs/msg/Odometry`)
+  - Changed the script shebang to `/usr/bin/python3`.
+- Why these changes were needed:
+  - A runtime test needed a controllable data source because no bag file was available.
+  - The shebang was changed because ROS2 Jazzy's `rclpy` on this machine is installed for system Python 3.12, while the default `python3` in Hermes resolves to a 3.11 environment and could not import `rclpy` correctly.
 - Method:
   - Reused the ROS2 entrypoint `dynfilter_ros2`.
-  - Used a synthetic ROS2 test publisher to feed:
-    - `sensor_msgs/msg/PointCloud2` on `/cloud_registered_body`
-    - `nav_msgs/msg/Odometry` on `/aft_mapped_to_init`
+  - Used the synthetic ROS2 publisher to feed the point cloud and odometry topics above.
   - Observed both runtime logs and actual ROS2 graph visibility.
 - Investigation outcome:
   - `dynfilter_ros2` processed data continuously and printed repeated dynamic-object results.
