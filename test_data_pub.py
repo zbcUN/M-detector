@@ -40,8 +40,8 @@ def make_pointcloud2(stamp, frame_id, points):
 class TestDataPub(Node):
     def __init__(self):
         super().__init__('m_detector_test_data_pub')
-        self.pc_pub = self.create_publisher(PointCloud2, '/cloud_registered_body', 10)
-        self.odom_pub = self.create_publisher(Odometry, '/aft_mapped_to_init', 10)
+        self.pc_pub = self.create_publisher(PointCloud2, '/cloud_undistort_imu', 10)
+        self.odom_pub = self.create_publisher(Odometry, '/odom_imu_at_scan', 10)
         self.timer = self.create_timer(0.05, self.tick)
         self.t = 0.0
 

@@ -5,7 +5,8 @@
 #include <pcl_conversions/pcl_conversions.h>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <nav_msgs/msg/odometry.hpp>
-#include <iostream>
+#include <unordered_map>
+#include <unordered_set>
 #include <pcl/io/pcd_io.h>
 #include <pcl/filters/passthrough.h>
 #include <pcl/filters/voxel_grid.h>
@@ -100,9 +101,9 @@ public:
     std_msgs::Header header;
     Eigen::Matrix3d odom_rot;
     Eigen::Vector3d odom_pos;
-    std::vector<Point_Cloud>  umap;
-    std::vector<Point_Cloud>  umap_ground;
-    std::vector<Point_Cloud>  umap_insidebox;
+    std::unordered_map<int, Point_Cloud>  umap;
+    std::unordered_map<int, Point_Cloud>  umap_ground;
+    std::unordered_map<int, Point_Cloud>  umap_insidebox;
     int GridMapsize;
     int GridMapedgesize_xy;
     int GridMapedgesize_z;
@@ -120,11 +121,11 @@ public:
                     bbox_t &bbox, double delta,
                     const pcl::PointCloud<PointType> &raw_point);
     void GetClusterResult(pcl::PointCloud<PointType>::Ptr points_in, std::vector<pcl::PointIndices> &cluster_indices);
-    void GetClusterResult_voxel(pcl::PointCloud<PointType>::Ptr points_in, std::vector<Point_Cloud> &umap_in, std::vector<std::vector<int>> &voxel_clusters, std::unordered_set<int> &used_map_set);
+    void GetClusterResult_voxel(pcl::PointCloud<PointType>::Ptr points_in, std::unordered_map<int, Point_Cloud> &umap_in, std::vector<std::vector<int>> &voxel_clusters, std::unordered_set<int> &used_map_set);
     void PubClusterResult_voxel(std::vector<int> &dyn_tag, std_msgs::Header current_header, bbox_t &bbox, double delta,
                       std::vector<std::vector<int>> &voxel_clusters, const pcl::PointCloud<PointType> &raw_point, std::unordered_set<int> &used_map_set);
     bool ground_estimate(const pcl::PointCloud<PointType> &ground_pcl, const Eigen::Vector3f &world_z, Eigen::Vector3f &ground_norm, Eigen::Vector4f &ground_plane, pcl::PointCloud<PointType> &true_ground, std::unordered_set<int> &extend_pixels);
-    void ground_remove(const Eigen::Vector4f &ground_plane, pcl::PointCloud<PointType> &cluster_pcl, std::vector<int> &cluster_pcl_ind, std::vector<int> &dyn_tag, pcl::PointCloud<PointType> &true_ground, std::vector<Point_Cloud> &umap);
+    void ground_remove(const Eigen::Vector4f &ground_plane, pcl::PointCloud<PointType> &cluster_pcl, std::vector<int> &cluster_pcl_ind, std::vector<int> &dyn_tag, pcl::PointCloud<PointType> &true_ground, std::unordered_map<int, Point_Cloud> &umap);
     void isolate_remove(pcl::PointCloud<PointType> &cluster_pcl, std::vector<int> &cluster_pcl_ind, std::vector<int> &dyn_tag);
     void oobb_estimate(const VoxelMap &vmap, const pcl::PointCloud<PointType> &points, Eigen::Vector3f &min_point_obj,
                        Eigen::Vector3f &max_point_obj, Eigen::Matrix3f &R, const Eigen::Vector3f ground_norm);

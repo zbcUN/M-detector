@@ -54,6 +54,8 @@ struct Point_Cloud {
     {   
         this->points_num = 0;
         this->bbox_index = -1;
+        this->cloud.reset();
+        this->cloud_index.reset();
     }
 };
 
@@ -159,6 +161,32 @@ public:
                 umap_in[position].cloud_index.reset(new std::vector<int>());
                 umap_in[position].points_num = 1;
             }    
+        }
+    }
+
+    void createVoxelMap(std::unordered_map<int, Point_Cloud> &umap_in, std::unordered_set<int> &used_map_set)
+    {
+        for (int i = 0; i < points_.size(); i++)
+        {
+            PointType tmp;
+            tmp.x = points_.points[i].x;
+            tmp.y = points_.points[i].y;
+            tmp.z = points_.points[i].z;
+            tmp.intensity = 0;
+            int position = floor((tmp.x - xyz_origin(0))/Voxel_revolusion) * Grid_edge_size_xy * Grid_edge_size_z + floor((tmp.y - xyz_origin(1))/Voxel_revolusion) * Grid_edge_size_z + floor((tmp.z- xyz_origin(2))/Voxel_revolusion);
+            if(position < 0 || position > Grid_edge_size_xy* Grid_edge_size_xy* Grid_edge_size_z) continue;
+            auto &cell = umap_in[position];
+            if (cell.points_num > 0)
+            {
+                cell.points_num = cell.points_num + 1;
+                continue;
+            }
+            used_map_set.insert(position);
+            voxel_list.push_back(position);
+            voxel_set.insert(position);
+            cell.cloud.reset(new pcl::PointCloud<PointType>());
+            cell.cloud_index.reset(new std::vector<int>());
+            cell.points_num = 1;
         }
     }
 

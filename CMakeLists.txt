@@ -44,6 +44,7 @@ find_package(pcl_ros REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_eigen REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
+find_package(livox_ros_driver2 REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(PCL 1.8 REQUIRED)
 find_package(OpenCV REQUIRED)
@@ -53,6 +54,8 @@ find_package(OpenMP QUIET)
 if(OpenMP_CXX_FOUND)
   add_compile_options(${OpenMP_CXX_FLAGS})
 endif()
+
+add_definitions(-DLIVOX_ENABLED)
 
 include_directories(
   include
@@ -91,7 +94,36 @@ if(OpenMP_CXX_FOUND)
   target_link_libraries(dynfilter_ros2 OpenMP::OpenMP_CXX)
 endif()
 
-install(TARGETS dynfilter_ros2
+add_executable(display_prediction_ros2
+  src/display_prediction_ros2.cpp
+)
+
+ament_target_dependencies(display_prediction_ros2
+  rclcpp
+  sensor_msgs
+  nav_msgs
+  geometry_msgs
+  std_msgs
+  visualization_msgs
+  pcl_conversions
+  pcl_ros
+  tf2
+  tf2_eigen
+  tf2_geometry_msgs
+  livox_ros_driver2
+)
+
+target_link_libraries(display_prediction_ros2
+  ${PCL_LIBRARIES}
+  ${OpenCV_LIBS}
+  TBB::tbb
+)
+
+if(OpenMP_CXX_FOUND)
+  target_link_libraries(display_prediction_ros2 OpenMP::OpenMP_CXX)
+endif()
+
+install(TARGETS dynfilter_ros2 display_prediction_ros2
   DESTINATION lib/${PROJECT_NAME}
 )
 

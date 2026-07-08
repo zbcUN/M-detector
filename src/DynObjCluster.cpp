@@ -28,14 +28,10 @@ void DynObjCluster::Init()
     GridMapedgesize_xy = ceil(maprange(0) / Voxel_revolusion);
     GridMapedgesize_z = ceil(maprange(2) / Voxel_revolusion);
     GridMapsize = GridMapedgesize_xy * GridMapedgesize_xy * GridMapedgesize_z;
-    std::cout << "clustering init begin, please wait------------" << GridMapsize << std::endl;
-    umap.reserve(GridMapsize);
-    umap.resize(GridMapsize);
-    umap_ground.reserve(GridMapsize);
-    umap_ground.resize(GridMapsize);
-    umap_insidebox.reserve(GridMapsize);
-    umap_insidebox.resize(GridMapsize);
-    std::cout << "clustering init finish------------" << std::endl;
+    std::cout << "clustering init (sparse map, max index " << GridMapsize << ")" << std::endl;
+    umap.clear();
+    umap_ground.clear();
+    umap_insidebox.clear();
     if(out_file != "") out.open(out_file, std::ios::out  | std::ios::binary);
 }
 
@@ -69,6 +65,12 @@ void DynObjCluster::ClusterAndTrack(std::vector<int> &dyn_tag, pcl::PointCloud<P
     std::vector<pcl::PointIndices> cluster_indices;
     std::vector<std::vector<int>> voxel_clusters;
     std::unordered_set<int> used_map_set;
+    umap.clear();
+    umap_ground.clear();
+    umap_insidebox.clear();
+    umap.rehash(0);
+    umap_ground.rehash(0);
+    umap_insidebox.rehash(0);
     GetClusterResult_voxel(points_in, umap, voxel_clusters, used_map_set);
     PubClusterResult_voxel(dyn_tag, header_in, bbox, delta, voxel_clusters, raw_point, used_map_set);
 }
@@ -91,7 +93,7 @@ void DynObjCluster::GetClusterResult(pcl::PointCloud<PointType>::Ptr points_in, 
     ec.extract(cluster_indices);
 }
 
-void DynObjCluster::GetClusterResult_voxel(pcl::PointCloud<PointType>::Ptr points_in, std::vector<Point_Cloud> &umap_in, std::vector<std::vector<int>> &voxel_clusters, std::unordered_set<int> &used_map_set)
+void DynObjCluster::GetClusterResult_voxel(pcl::PointCloud<PointType>::Ptr points_in, std::unordered_map<int, Point_Cloud> &umap_in, std::vector<std::vector<int>> &voxel_clusters, std::unordered_set<int> &used_map_set)
 {
     const double t0 = nowSec();
     if ( (out_file != "") && points_in->size() < 2)
@@ -210,7 +212,7 @@ void DynObjCluster::PubClusterResult_voxel(std::vector<int> &dyn_tag, std_msgs::
         index_bbox[i] = i;
     }
     std::vector<std::unordered_set<int>> used_map_set_vec(bbox.Center.size());
-    std::for_each(std::execution::par, index_bbox.begin(), index_bbox.end(), [&](const int &bbox_i)
+    std::for_each(std::execution::seq, index_bbox.begin(), index_bbox.end(), [&](const int &bbox_i)
                   {
         PointType center;
         float x_size = bbox.Center[bbox_i].pose.covariance[3*6+3];
@@ -306,6 +308,9 @@ void DynObjCluster::PubClusterResult_voxel(std::vector<int> &dyn_tag, std_msgs::
             tmp.curvature = ite;
             bbox.Point_cloud[umap[voxel].bbox_index].push_back(tmp);
             bbox.Point_indices[umap[voxel].bbox_index].push_back(ite);
+            if (!umap[voxel].cloud) {
+                umap[voxel].cloud.reset(new pcl::PointCloud<PointType>());
+            }
             umap[voxel].cloud->push_back(tmp);
             dyn_tag[ite] = 1;
         }
@@ -337,7 +342,7 @@ void DynObjCluster::PubClusterResult_voxel(std::vector<int> &dyn_tag, std_msgs::
     const double t3 = nowSec();
     std::vector<double> ground_estimate_total_time(index_bbox.size(), 0.0);
     std::vector<double> region_growth_time(index_bbox.size(), 0.0);
-    std::for_each(std::execution::par, index_bbox.begin(), index_bbox.end(), [&](const int &k)
+    std::for_each(std::execution::seq, index_bbox.begin(), index_bbox.end(), [&](const int &k)
     {   
         geometry_msgs::PoseWithCovarianceStamped center = bbox.Center[k];
         float x_size = center.pose.covariance[3*6+3];
@@ -396,6 +401,9 @@ void DynObjCluster::PubClusterResult_voxel(std::vector<int> &dyn_tag, std_msgs::
         umap_ground[*ite].reset();
         umap_insidebox[*ite].reset();
     }
+    umap.rehash(0);
+    umap_ground.rehash(0);
+    umap_insidebox.rehash(0);
 
     double cluster_time = (nowSec() - cluster_begin) - total_region_growth_time;
     if(out_file != "") out << cluster_time << std::endl;
@@ -488,7 +496,7 @@ bool DynObjCluster::ground_estimate(const pcl::PointCloud<PointType> &ground_pcl
         return false;
 }
 
-void DynObjCluster::ground_remove(const Eigen::Vector4f &ground_plane, pcl::PointCloud<PointType> &cluster_pcl, std::vector<int> &cluster_pcl_ind, std::vector<int> &dyn_tag, pcl::PointCloud<PointType> &true_ground, std::vector<Point_Cloud> &umap)
+void DynObjCluster::ground_remove(const Eigen::Vector4f &ground_plane, pcl::PointCloud<PointType> &cluster_pcl, std::vector<int> &cluster_pcl_ind, std::vector<int> &dyn_tag, pcl::PointCloud<PointType> &true_ground, std::unordered_map<int, Point_Cloud> &umap)
 {
     const float thershold = 0.10f;
     pcl::PointCloud<PointType> new_clustet_pcl;

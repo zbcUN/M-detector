@@ -353,6 +353,7 @@ public:
     std::deque<DepthMap::Ptr> depth_map_list;
     PARALLEL_Q<point_soph*> buffer;
     std::vector<point_soph*> point_soph_pointers;
+    std::vector<int> slot_capacities_;
     int points_num_perframe = 200000;
     int cur_point_soph_pointers = 0;
     int max_pointers_num = 0;
@@ -446,7 +447,7 @@ public:
     DynObjFilter(float windows_dur, float hor_resolution, float ver_resolution)
     : depth_map_dur(windows_dur), hor_resolution_max(hor_resolution), ver_resolution_max(ver_resolution)
     {};
-    ~DynObjFilter(){};
+    ~DynObjFilter();
 
     void init(rclcpp::Node& node);
     void filter(PointCloudXYZI::Ptr feats_undistort, const M3D & rot_end, const V3D & pos_end, const double & scan_end_time);

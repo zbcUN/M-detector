@@ -170,8 +170,8 @@ void  DynObjFilter::init(rclcpp::Node& node)
     nh.param<float>("dyn_obj/cluster_Voxel_revolusion", Cluster.Voxel_revolusion, 0.3f);
     nh.param<bool>("dyn_obj/cluster_debug_en", Cluster.debug_en, false);
     nh.param<string>("dyn_obj/cluster_out_file", Cluster.out_file, "");
-    nh.param<float>("dyn_obj/ver_resolution_max", hor_resolution_max, 0.0025f);
-    nh.param<float>("dyn_obj/hor_resolution_max", ver_resolution_max, 0.0025f);
+    nh.param<float>("dyn_obj/hor_resolution_max", hor_resolution_max, 0.025f);
+    nh.param<float>("dyn_obj/ver_resolution_max", ver_resolution_max, 0.04f);
     nh.param<float>("dyn_obj/buffer_dur", buffer_dur, 0.1f);
     nh.param<int>("dyn_obj/point_index", point_index, 0);
     nh.param<string>("dyn_obj/frame_id", frame_id, "camera_init");
@@ -220,12 +220,11 @@ void  DynObjFilter::init(rclcpp::Node& node)
     pixel_fov_left = floor((fov_left/180.0*PI_MATH +  PI_MATH)/hor_resolution_max);
     pixel_fov_right = floor((fov_right/180.0*PI_MATH +  PI_MATH)/hor_resolution_max);
     max_pointers_num = round((max_depth_map_num * depth_map_dur + buffer_delay)/frame_dur) + 1;
-    point_soph_pointers.reserve(max_pointers_num);
-    for (int i = 0; i < max_pointers_num; i++)
-    {
-        point_soph* p = new point_soph[points_num_perframe];
-        point_soph_pointers.push_back(p);
-    }
+    point_soph_pointers.assign(max_pointers_num, nullptr);
+    slot_capacities_.assign(max_pointers_num, 0);
+    std::cout << "DynObjFilter: point_soph ring slots=" << max_pointers_num
+              << " max_points_perframe=" << points_num_perframe
+              << " (lazy alloc per frame)" << std::endl;
     if(time_file != "")
     {
         time_out.open(time_file, ios::out); 
@@ -234,7 +233,20 @@ void  DynObjFilter::init(rclcpp::Node& node)
     {
         time_breakdown_out.open(time_breakdown_file, ios::out); 
     }    
-    Cluster.Init();
+    if (cluster_coupled || cluster_future) {
+        Cluster.Init();
+    }
+}
+
+DynObjFilter::~DynObjFilter()
+{
+    for (point_soph* slot : point_soph_pointers) {
+        if (slot != nullptr) {
+            delete[] slot;
+        }
+    }
+    point_soph_pointers.clear();
+    slot_capacities_.clear();
 }
 
 void  DynObjFilter::filter(PointCloudXYZI::Ptr feats_undistort, const M3D & rot_end, const V3D & pos_end, const double & scan_end_time)
@@ -245,6 +257,21 @@ void  DynObjFilter::filter(PointCloudXYZI::Ptr feats_undistort, const M3D & rot_
     int num_build = 0, num_search_0 = 0, num_research = 0;
     if (feats_undistort == NULL) return;
     int size = feats_undistort->points.size();
+    if (size > points_num_perframe) {
+        std::cerr << "DynObjFilter: frame point count " << size
+                  << " exceeds points_num_perframe " << points_num_perframe
+                  << ", skip this frame." << std::endl;
+        return;
+    }
+    const int slot = cur_point_soph_pointers;
+    if (point_soph_pointers[slot] == nullptr || slot_capacities_[slot] < size) {
+        if (point_soph_pointers[slot] != nullptr) {
+            delete[] point_soph_pointers[slot];
+        }
+        point_soph_pointers[slot] = new point_soph[size];
+        slot_capacities_[slot] = size;
+    }
+    point_soph* p = point_soph_pointers[slot];
     if (debug_en)
     {
         laserCloudSteadObj_hist.reset(new PointCloudXYZI());
@@ -317,7 +344,6 @@ void  DynObjFilter::filter(PointCloudXYZI::Ptr feats_undistort, const M3D & rot_
     vector<point_soph*> points;
     points.reserve(size);
     points.resize(size);
-    point_soph* p = point_soph_pointers[cur_point_soph_pointers];
     if(time_file != "") time_out << size << " "; //rec computation time
     std::for_each(std::execution::par, index.begin(), index.end(), [&](const int &i)
     // std::for_each(std::execution::seq, index.begin(), index.end(), [&](const int &i)
@@ -676,9 +702,11 @@ void  DynObjFilter::Buffer2DepthMap(double cur_time)
             }
             switch (point->dyn)
             {
-                if(depth_map_list.back()->depth_map.size() <= point->position) 
                 case STATIC:
-                    SphericalProjection(*point, depth_map_list.back()->map_index, depth_map_list.back()->project_R, depth_map_list.back()->project_T, *point);                  
+                    SphericalProjection(*point, depth_map_list.back()->map_index, depth_map_list.back()->project_R, depth_map_list.back()->project_T, *point);
+                    if (point->position < 0 || point->position >= MAX_2D_N) {
+                        break;
+                    }
                     if(depth_map_list.back()->depth_map[point->position].size() < max_pixel_points)
                     {
                         depth_map_list.back()->depth_map[point->position].push_back(point);
@@ -704,12 +732,13 @@ void  DynObjFilter::Buffer2DepthMap(double cur_time)
                         }                        
                     }
                     break;   
-                case CASE1:   
-
+                case CASE1:
                 case CASE2:
-
                 case CASE3:
                     SphericalProjection(*point, depth_map_list.back()->map_index, depth_map_list.back()->project_R, depth_map_list.back()->project_T, *point);
+                    if (point->position < 0 || point->position >= MAX_2D_N) {
+                        break;
+                    }
                     if(depth_map_list.back()->depth_map[point->position].size() < max_pixel_points)
                     {
                         depth_map_list.back()->depth_map[point->position].push_back(point);
@@ -1887,15 +1916,14 @@ void DynObjFilter::publish_dyn(
     const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr & pub_steady_points,
     const double & scan_end_time)
 {
-    if(cluster_coupled) // pubLaserCloudEffect pub_pcl_dyn_extend  pubLaserCloudEffect_depth
-    {    
-        cout<<"Found Dynamic Objects, numbers: " << laserCloudDynObj_clus->points.size() << " Total time: " << time_total << " Average total time: "<< time_total_avr << endl;
+    if (debug_en) {
+        if(cluster_coupled) {
+            cout<<"Found Dynamic Objects, numbers: " << laserCloudDynObj_clus->points.size() << " Total time: " << time_total << " Average total time: "<< time_total_avr << endl;
+        } else {
+            cout<<"Found Dynamic Objects, numbers: " << laserCloudDynObj->points.size() << " Total time: " << time_total << " Average total time: "<< time_total_avr << endl;
+        }
+        cout<<"case1 num: "<<case1_num<<" case2 num: "<<case2_num<<" case3 num: "<<case3_num<<endl;
     }
-    else
-    {
-        cout<<"Found Dynamic Objects, numbers: " << laserCloudDynObj->points.size() << " Total time: " << time_total << " Average total time: "<< time_total_avr << endl;
-    }
-    cout<<"case1 num: "<<case1_num<<" case2 num: "<<case2_num<<" case3 num: "<<case3_num<<endl;
     case1_num = 0;
     case2_num = 0;
     case3_num = 0;
@@ -1943,7 +1971,9 @@ void DynObjFilter::publish_dyn(
     }
     else
     {
-        cout<<"Found Steady Objects, numbers: " << laserCloudSteadObj->points.size() << endl;
+        if (debug_en) {
+            cout<<"Found Steady Objects, numbers: " << laserCloudSteadObj->points.size() << endl;
+        }
         if(laserCloudSteadObj_accu_times < laserCloudSteadObj_accu_limit)
         {
             laserCloudSteadObj_accu_times ++;
@@ -1962,7 +1992,12 @@ void DynObjFilter::publish_dyn(
                 *laserCloudSteadObj_pub += *laserCloudSteadObj_accu[i];
             }
         }
-        pcl::toROSMsg(*laserCloudSteadObj_pub, laserCloudFullRes2);
+        pcl::VoxelGrid<PointType> downSizeFiltermap;
+        downSizeFiltermap.setLeafSize(voxel_filter_size, voxel_filter_size, voxel_filter_size);
+        downSizeFiltermap.setInputCloud(laserCloudSteadObj_pub);
+        PointCloudXYZI laserCloudSteadObj_down;
+        downSizeFiltermap.filter(laserCloudSteadObj_down);
+        pcl::toROSMsg(laserCloudSteadObj_down, laserCloudFullRes2);
     }
     laserCloudFullRes2.header.stamp = toBuiltinTime(scan_end_time);
     laserCloudFullRes2.header.frame_id = frame_id;
