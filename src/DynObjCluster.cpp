@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <execution>
+#include <stdexcept>
 
 namespace {
 
@@ -28,6 +29,16 @@ void DynObjCluster::Init()
     GridMapedgesize_xy = ceil(maprange(0) / Voxel_revolusion);
     GridMapedgesize_z = ceil(maprange(2) / Voxel_revolusion);
     GridMapsize = GridMapedgesize_xy * GridMapedgesize_xy * GridMapedgesize_z;
+    constexpr int64_t kMaxGridMapSize = 100000000;
+    if (GridMapsize > kMaxGridMapSize)
+    {
+        std::cerr << "ERROR: GridMapsize=" << GridMapsize
+                  << " is too large (maprange=" << maprange.transpose()
+                  << ", Voxel_revolusion=" << Voxel_revolusion
+                  << "). Increase cluster_Voxel_revolusion in yaml."
+                  << std::endl;
+        throw std::runtime_error("GridMapsize too large for available memory");
+    }
     std::cout << "clustering init begin, please wait------------" << GridMapsize << std::endl;
     umap.reserve(GridMapsize);
     umap.resize(GridMapsize);
